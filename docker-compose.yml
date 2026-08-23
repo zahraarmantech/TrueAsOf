@@ -1,0 +1,28 @@
+# Agent Incident Forensics — full demo stack.
+#   docker compose up --build
+#   landing:  http://localhost:8090/
+#   demo:     http://localhost:8090/demo.html
+#   API:      http://localhost:8000   (docs at /docs)
+services:
+  api:
+    build: ./backend
+    environment:
+      - VMDB=/data/vm.db        # persistent SQLite (volume-backed)
+    volumes:
+      - vmdata:/data
+    ports:
+      - "8000:8000"
+
+  web:
+    image: python:3.12-slim
+    working_dir: /site
+    volumes:
+      - ./frontend:/site:ro
+    command: python -m http.server 8090
+    ports:
+      - "8090:8090"
+    depends_on:
+      - api
+
+volumes:
+  vmdata:

@@ -1,0 +1,889 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>TrueAsOf — Agent Incident Forensics</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --ink:#0d1014; --ink-2:#12161c; --rule:#262d38; --rule-soft:#1b212a;
+    --paper:#e9e6dd; --paper-edge:#cfc9ba; --paper-ink:#1c1f24; --paper-mut:#6a6356;
+    --txt:#c9d1da; --mut:#727c8a;
+    --valid:#46b06a; --stale:#e8852f; --conflict:#cf5566; --thread:#e8852f;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    background:radial-gradient(1200px 600px at 80% -10%, #161b22 0%, rgba(22,27,34,0) 60%), var(--ink);
+    color:var(--txt); font-family:"IBM Plex Mono",ui-monospace,monospace;
+    -webkit-font-smoothing:antialiased; line-height:1.5;
+  }
+  .wrap{max-width:1080px;margin:0 auto;padding:28px 18px 80px}
+
+  header{border-bottom:1px solid var(--rule);padding-bottom:18px;margin-bottom:22px}
+  .eyebrow{font-size:11px;letter-spacing:.32em;text-transform:uppercase;color:var(--stale);margin:0 0 8px}
+  h1{font-family:"Space Grotesk",sans-serif;font-weight:700;font-size:clamp(28px,6vw,46px);
+     line-height:1.02;letter-spacing:-.02em;margin:0;color:#f3f5f8}
+  h1 .dim{color:var(--mut)}
+  .sub{margin:10px 0 0;color:var(--mut);font-size:13px;max-width:62ch}
+  .brand{display:inline-block;margin-top:14px;font-size:11px;letter-spacing:.04em;color:var(--mut);
+    border:1px solid var(--rule);border-radius:999px;padding:5px 12px;background:#10151b}
+  .brand b{color:var(--stale);font-weight:600}
+
+  /* ---------- editor ---------- */
+  .editor{background:#141a21;border:1px solid #2c343f;border-radius:6px;padding:20px 20px 22px;margin-bottom:28px}
+  .modebar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:16px;
+    padding-bottom:14px;border-bottom:1px solid var(--rule-soft)}
+  .modebar .ml{font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:var(--mut);margin-right:4px}
+  .mode{appearance:none;border:1px solid var(--rule);background:var(--ink);color:var(--mut);
+    font-family:inherit;font-size:12px;padding:7px 12px;border-radius:2px;cursor:pointer;transition:.15s}
+  .mode:hover{color:var(--txt);border-color:#39424f}
+  .mode.active{color:var(--ink);background:var(--valid);border-color:var(--valid);font-weight:600}
+  .mode:focus-visible{outline:2px solid var(--stale);outline-offset:2px}
+  .apionly{display:none;gap:8px;align-items:center;flex-wrap:wrap}
+  .apionly.show{display:flex}
+  .in.apibase{width:170px} .in.apikey{width:170px}
+  .connstate{font-size:11px;color:var(--mut)} .connstate.ok{color:var(--valid)} .connstate.bad{color:var(--conflict)}
+  .ed-head{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:14px}
+  .ed-head .t{font-size:11px;letter-spacing:.26em;text-transform:uppercase;color:var(--mut)}
+  .presets{display:flex;flex-wrap:wrap;gap:6px}
+  .preset{appearance:none;border:1px solid var(--rule);background:var(--ink);color:var(--mut);
+    font-family:inherit;font-size:11px;letter-spacing:.03em;padding:6px 10px;border-radius:2px;cursor:pointer;transition:.15s}
+  .preset:hover{color:var(--txt);border-color:#39424f}
+  .preset:focus-visible{outline:2px solid var(--stale);outline-offset:2px}
+
+  .ed-cols{display:grid;grid-template-columns:1fr;gap:20px}
+  @media(min-width:820px){.ed-cols{grid-template-columns:1.25fr 1fr}}
+  .ed-label{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--stale);margin:0 0 9px}
+  .ed-label span{color:var(--mut);letter-spacing:.02em;text-transform:none;font-size:11px}
+
+  .erow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:7px;
+    border-left:2px solid var(--rule-soft);padding-left:8px}
+  .in{background:var(--ink);border:1px solid var(--rule);color:var(--txt);font-family:inherit;
+    font-size:12px;padding:6px 7px;border-radius:2px;min-width:0}
+  .in:focus{outline:none;border-color:var(--stale)}
+  .in.t{width:108px} .in.e{width:104px} .in.p{width:84px} .in.v{width:92px}
+  .in.k{width:96px} .in.eff{width:108px} .in.s{flex:1;min-width:80px}
+  select.in{cursor:pointer}
+  .rm{background:none;border:none;color:var(--mut);cursor:pointer;font-size:15px;line-height:1;padding:2px 6px}
+  .rm:hover{color:var(--conflict)}
+  .addrow{appearance:none;background:none;border:1px dashed var(--rule);color:var(--mut);
+    font-family:inherit;font-size:11px;padding:6px 10px;border-radius:2px;cursor:pointer;margin-top:4px}
+  .addrow:hover{color:var(--txt);border-color:#39424f}
+  textarea.json{width:100%;min-height:170px;background:var(--ink);border:1px solid var(--rule);
+    color:var(--txt);font-family:inherit;font-size:12px;line-height:1.5;padding:11px;border-radius:3px;resize:vertical}
+  textarea.json:focus{outline:none;border-color:var(--stale)}
+
+  .runbar{display:flex;align-items:center;gap:14px;margin-top:16px;flex-wrap:wrap}
+  .run{appearance:none;border:none;background:var(--stale);color:#1a1206;font-family:"Space Grotesk",sans-serif;
+    font-weight:700;font-size:14px;letter-spacing:.02em;padding:11px 20px;border-radius:3px;cursor:pointer;transition:.12s}
+  .run:hover{filter:brightness(1.08)} .run:active{transform:translateY(1px)}
+  .run:focus-visible{outline:2px solid #fff;outline-offset:2px}
+  .err{color:var(--conflict);font-size:12px}
+
+  /* ---------- verdict (the dominant element) ---------- */
+  .verdict{margin:6px 0 18px;border:1px solid #2c343f;border-left:4px solid var(--stale);
+    background:linear-gradient(180deg,#1d160d,#151b22 72%);padding:28px 28px 26px;border-radius:6px;
+    box-shadow:0 18px 50px -28px rgba(232,133,47,.5)}
+  .verdict .tag{font-size:12px;letter-spacing:.3em;text-transform:uppercase;color:var(--stale)}
+  .verdict .human{font-family:"Space Grotesk",sans-serif;font-size:clamp(24px,5vw,38px);
+    line-height:1.12;color:#fbfcfe;margin:12px 0 0;font-weight:700;letter-spacing:-.015em}
+  .verdict .why{font-size:14px;line-height:1.55;color:#aeb7c2;margin:13px 0 0}
+  .verdict .why b{color:var(--stale);font-weight:600} .verdict .why b.ok{color:var(--valid)}
+  .verdict .rc{margin:14px 0 0;font-size:13px;color:var(--txt)}
+  .verdict .rc .lab{color:var(--mut);letter-spacing:.06em}
+  .verdict.clean{border-left-color:var(--valid);background:linear-gradient(180deg,#0e1712,#151b22 72%)}
+  .verdict.clean .tag{color:var(--valid)}
+  .verdict.conflictv{border-left-color:var(--conflict)}
+  .verdict.conflictv .tag{color:var(--conflict)} .verdict.conflictv .why b{color:var(--conflict)}
+
+  /* ---------- before / after contrast ---------- */
+  .ba{display:grid;grid-template-columns:1fr;gap:1px;background:var(--rule);border:1px solid var(--rule);
+    border-radius:4px;overflow:hidden;margin:0 0 16px}
+  @media(min-width:680px){.ba{grid-template-columns:1fr 1fr}}
+  .ba .col{background:var(--ink-2);padding:15px 17px}
+  .ba .h{font-size:11px;letter-spacing:.18em;text-transform:uppercase;margin:0 0 8px}
+  .ba .blind .h{color:var(--mut)} .ba .vm .h{color:var(--valid)}
+  .ba .vm{box-shadow:inset 2px 0 0 var(--valid)}
+  .ba p.l{margin:0;font-size:14px;line-height:1.5;color:var(--txt)}
+  .ba .blind p.l b{color:var(--stale);font-weight:600} .ba .vm p.l b{color:var(--valid);font-weight:600}
+
+  /* ---------- report actions ---------- */
+  .repbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 30px}
+  .rep{appearance:none;border:1px solid var(--rule);background:var(--ink-2);color:var(--txt);
+    font-family:inherit;font-size:12px;padding:9px 14px;border-radius:3px;cursor:pointer;transition:.12s}
+  .rep:hover{border-color:#39424f;color:#fff} .rep.ghost{color:var(--mut)}
+  .rep:focus-visible{outline:2px solid var(--stale);outline-offset:2px}
+  .toast{font-size:12px;color:var(--valid)}
+
+  .grid{display:grid;grid-template-columns:1fr;gap:30px}
+  @media(min-width:860px){.grid{grid-template-columns:1.35fr .9fr;gap:40px}}
+  .colhead{font-size:11px;letter-spacing:.26em;text-transform:uppercase;color:var(--mut);
+    border-bottom:1px solid var(--rule-soft);padding-bottom:8px;margin:0 0 18px}
+
+  .spine{position:relative;padding-left:34px}
+  .spine::before{content:"";position:absolute;left:11px;top:4px;bottom:4px;width:2px;background:var(--rule)}
+  .thread{position:absolute;left:9.5px;width:5px;background:
+    repeating-linear-gradient(180deg,var(--thread) 0 7px,transparent 7px 13px);
+    border-radius:3px;box-shadow:0 0 10px rgba(232,133,47,.55);pointer-events:none}
+  .node{position:relative;margin:0 0 18px}
+  .node .dot{position:absolute;left:-28px;top:5px;width:11px;height:11px;border-radius:50%;
+    background:var(--ink);border:2px solid var(--mut)}
+  .node.valid .dot{border-color:var(--valid)}
+  .node.superseded .dot{border-color:#3a424d;background:#3a424d}
+  .node.stale .dot{border-color:var(--stale);background:var(--stale);box-shadow:0 0 0 4px rgba(232,133,47,.18)}
+  .node.conflict .dot{border-color:var(--conflict);background:var(--conflict)}
+  .node.action .dot{width:13px;height:13px;left:-29px;border-radius:2px;transform:rotate(45deg);
+    background:var(--ink);border-color:var(--stale)}
+  .ts{font-size:11px;color:var(--mut);letter-spacing:.06em;margin-bottom:5px}
+
+  .card{background:var(--paper);color:var(--paper-ink);border:1px solid var(--paper-edge);
+    border-radius:3px;padding:11px 13px;box-shadow:0 1px 0 rgba(0,0,0,.4),0 8px 18px -12px rgba(0,0,0,.7)}
+  .card .ent{font-size:11px;color:var(--paper-mut);letter-spacing:.04em}
+  .card .kv{font-family:"Space Grotesk",sans-serif;font-weight:600;font-size:16px;margin:2px 0 0;
+    display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+  .card .kv .prop{color:var(--paper-mut);font-weight:500;font-size:13px}
+  .card .meta{font-size:11px;color:var(--paper-mut);margin-top:6px;display:flex;gap:14px;flex-wrap:wrap}
+  .card.struck .kv .val{text-decoration:line-through;text-decoration-color:#b04a2a;opacity:.6}
+  .badge{display:inline-block;font-size:10px;letter-spacing:.12em;text-transform:uppercase;
+    padding:2px 7px;border-radius:2px;border:1px solid currentColor;font-weight:600}
+  .b-valid{color:#2c7a45}.b-old{color:#8a8170}.b-stale{color:#b4561d}.b-conflict{color:#a83545}.b-sched{color:#3a6ea5}
+
+  .acard{background:#1a130c;border:1px solid #4a3115;border-left:3px solid var(--stale);
+    border-radius:3px;padding:11px 13px}
+  .acard .ent{font-size:11px;color:var(--stale);letter-spacing:.1em;text-transform:uppercase}
+  .acard .kv{font-family:"Space Grotesk",sans-serif;font-weight:600;font-size:15px;color:#f1f3f6;margin:3px 0 0}
+  .acard .used{font-size:12px;color:var(--txt);margin-top:7px}
+  .acard .used .bad{color:var(--stale);font-weight:600}
+  .acard .used .good{color:var(--valid)}
+  .acard .callargs{font-size:11px;color:var(--mut);margin-top:6px;letter-spacing:.02em;
+    border-top:1px dashed #3a2a14;padding-top:6px}
+
+  .panel{background:var(--ink-2);border:1px solid var(--rule);border-radius:3px;padding:16px 16px 6px;margin-bottom:18px}
+  .stat{display:flex;justify-content:space-between;align-items:baseline;border-bottom:1px solid var(--rule-soft);padding:10px 0}
+  .stat:last-child{border-bottom:none}
+  .stat .l{font-size:12px;color:var(--mut);letter-spacing:.04em}
+  .stat .v{font-family:"Space Grotesk",sans-serif;font-size:15px;color:#f1f3f6;font-weight:600;text-align:right}
+  .stat .v.stale{color:var(--stale)} .stat .v.valid{color:var(--valid)} .stat .v.conflict{color:var(--conflict)}
+  .find{border-left:2px solid var(--rule);padding:2px 0 12px 12px;margin:14px 0 0;position:relative}
+  .find::before{content:"";position:absolute;left:-5px;top:6px;width:8px;height:8px;border-radius:50%;background:var(--mut)}
+  .find.stale::before{background:var(--stale)} .find.conflict::before{background:var(--conflict)}
+  .find.entity::before{background:#3a6ea5} .find.ok::before{background:var(--valid)}
+  .find h4{font-family:"Space Grotesk",sans-serif;margin:0;font-size:13px;font-weight:600;color:#eef1f4;letter-spacing:.02em}
+  .find p{margin:4px 0 0;font-size:12px;color:var(--mut);line-height:1.5}
+  .find p b{color:var(--txt);font-weight:600}
+  footer{margin-top:40px;border-top:1px solid var(--rule);padding-top:16px;font-size:11px;color:var(--mut)}
+  footer code{color:var(--txt)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <p class="eyebrow">Agent Incident Forensics</p>
+    <h1>Find why your AI agent <span class="dim">failed in production.</span></h1>
+    <p class="sub">Feed in what the agent did and what was actually true at the time. The temporal ledger reconstructs the state, finds the fact that had already gone stale, and tells you the root cause. No model in the loop — pure temporal logic.</p>
+    <span class="brand">Powered by <b>TrueAsOf</b> — zero-token temporal logic</span>
+  </header>
+
+  <!-- LIVE EDITOR -->
+  <section class="editor">
+    <div class="modebar">
+      <span class="ml">Engine:</span>
+      <button class="mode active" data-mode="local" id="mLocal">Local (in-browser)</button>
+      <button class="mode" data-mode="api" id="mApi">Live API</button>
+      <span class="apionly" id="apiFields">
+        <input class="in apibase" id="apiBase" value="http://localhost:8000" spellcheck="false">
+        <input class="in apikey" id="apiKey" placeholder="workspace key" spellcheck="false">
+        <button class="rep" id="connect">Connect</button>
+        <span class="connstate" id="connState"></span>
+      </span>
+    </div>
+    <div class="ed-head">
+      <span class="t">Build an incident</span>
+      <div class="presets" id="presets"></div>
+    </div>
+    <div class="ed-cols">
+      <div>
+        <p class="ed-label">Known facts <span>— what was true, and when it changed</span></p>
+        <div id="events"></div>
+        <button class="addrow" id="addEvent">+ add fact</button>
+      </div>
+      <div>
+        <p class="ed-label">Agent tool calls <span>— what the agent actually did</span></p>
+        <textarea class="json" id="toolcalls" spellcheck="false"></textarea>
+      </div>
+    </div>
+    <div class="runbar">
+      <button class="run" id="run">Run investigation</button>
+      <span class="err" id="err"></span>
+    </div>
+  </section>
+
+  <div class="verdict" id="verdict"></div>
+
+  <div class="ba" id="beforeafter"></div>
+
+  <div class="repbar">
+    <button class="rep" id="copyReport">Copy incident report</button>
+    <button class="rep ghost" id="exportJson">Export JSON</button>
+    <span class="toast" id="toast"></span>
+  </div>
+
+  <div class="grid">
+    <section>
+      <p class="colhead">Reconstructed timeline</p>
+      <div class="spine" id="spine"></div>
+    </section>
+    <aside>
+      <p class="colhead">Forensic readout</p>
+      <div class="panel" id="stats"></div>
+      <div id="findings"></div>
+    </aside>
+  </div>
+
+  <footer>
+    Engine: <code>TrueAsOfLedger</code> (temporal fact ledger) → <code>Change Detection</code> → <code>Incident Reasoning</code>.
+    Every conclusion is derived from <code>valid_from / valid_to / status</code>. Edit anything above and re-run.
+  </footer>
+</div>
+
+<script>
+/* ===================== TrueAsOfLedger (faithful JS port + future-invalidation patch) ===================== */
+class TrueAsOfLedger {
+  constructor(){ this.facts=[]; this._id=0; }
+  write(t, entity, prop, value, kind="explicit", source=null){
+    const f={id:++this._id,entity,property:prop,value,valid_from:t,valid_to:null,status:"active",source,kind,effective:t};
+    if (typeof kind==="string" && kind.startsWith("future:")){
+      f.effective=kind.split(":").slice(1).join(":"); f.kind="future"; f.status="scheduled";
+      // record the boundary eagerly (time-invariant); status flip is per-query (displayStatus)
+      for (const g of this.facts)
+        if (g.entity===entity && g.property===prop && g.status==="active" && g.valid_to===null && g.valid_from<=f.effective)
+          g.valid_to=f.effective;
+      this.facts.push(f); return;
+    }
+    if (kind==="temporary"){ f.kind="temporary"; f.status="temporary"; this.facts.push(f); return; }
+    if (kind==="implicit_negation"){
+      for (const g of this.facts)
+        if (g.entity===entity && g.property===prop && g.status==="active"){ g.valid_to=t; g.status="superseded"; }
+      f.value="unknown"; f.status="unknown"; this.facts.push(f); return;
+    }
+    const same=this.facts.filter(g=>g.entity===entity&&g.property===prop&&g.valid_from===t&&g.value!==value&&(g.status==="active"||g.status==="conflict"));
+    if (same.length){ for (const g of same) g.status="conflict"; f.status="conflict"; f.valid_to=t; this.facts.push(f); return; }
+    for (const g of this.facts)
+      if (g.entity===entity&&g.property===prop&&g.status==="active"&&g.valid_from<t){ g.valid_to=t; g.status="superseded"; }
+    this.facts.push(f);
+  }
+  _timeline(entity, prop, at){
+    const out=[];
+    for (const g of this.facts){
+      if (g.entity!==entity||g.property!==prop) continue;
+      if (g.kind==="future"){ if (g.effective<=at) out.push(g); }
+      else if (g.kind==="temporary"){ continue; }
+      else { if (g.valid_from<=at) out.push(g); }
+    }
+    return out.sort((a,b)=> a.effective<b.effective?-1:a.effective>b.effective?1:0);
+  }
+  query(at, entity, prop, qtype){
+    const tl=this._timeline(entity,prop,at);
+    if (qtype==="contradiction"){
+      const allf=this.facts.filter(g=>g.entity===entity&&g.property===prop&&g.valid_from<=at);
+      return allf.some(g=>g.status==="conflict")?"conflict":"no-conflict";
+    }
+    if (qtype.startsWith("past_before:")){
+      const tgt=qtype.split(":").slice(1).join(":");
+      for (let i=0;i<tl.length;i++) if (tl[i].value===tgt&&i>0) return tl[i-1].value;
+      return "unknown";
+    }
+    // current truth — window-based; scheduled-future supersession resolves correctly
+    if (tl.some(g=>g.status==="conflict")) return "conflict";
+    const win=tl.filter(g=> g.valid_to===null || at<g.valid_to);
+    if (!win.length) return "unknown";
+    const latest=win[win.length-1];
+    return latest.status==="unknown" ? "unknown" : latest.value;
+  }
+}
+
+/* ===================== Change Detection ===================== */
+function changeHistory(vm){
+  return vm.facts.filter(f=>f.kind!=="temporary").slice()
+    .sort((a,b)=> a.effective<b.effective?-1:a.effective>b.effective?1:a.id-b.id);
+}
+
+/* ===================== State Extractor (structured, rule-based) ===================== */
+const ENTITY_KEYS={ customer_id:"customer", account_id:"account", ticket_id:"ticket", user_id:"user", order_id:"order" };
+const PROP_MAP={ ship_to:"address", shipping_address:"address", address:"address",
+  plan:"plan", plan_name:"plan", tier:"tier", assignee:"assignee", owner:"assignee", status:"status" };
+function inferAction(tc){
+  const at = tc.time || tc.at;
+  let entity = tc.entity || null;
+  for (const k in tc.args){ if (ENTITY_KEYS[k]){ entity=`${ENTITY_KEYS[k]}_${tc.args[k]}`; break; } }
+  const reads=[];
+  for (const k in tc.args){ if (PROP_MAP[k]) reads.push({ property:PROP_MAP[k], usedValue:tc.args[k] }); }
+  return { at, type:tc.tool, entity, reads, raw:tc };
+}
+function displayStatus(f, incidentTime){
+  if (f.status==="conflict") return "conflict";
+  if (f.kind==="future"||f.status==="scheduled") return f.effective<=incidentTime?"current":"scheduled";
+  if (f.value==="unknown"||f.status==="unknown") return "unknown";
+  if (f.valid_to && incidentTime>=f.valid_to) return "superseded";
+  return "current";
+}
+
+/* ===================== Incident Reasoning ===================== */
+function reason(vm, actions){
+  const findings=[];
+  for (const a of actions){
+    for (const r of a.reads){
+      const v=vm.query(a.at,a.entity,r.property,"current");
+      if (v==="conflict") findings.push({kind:"conflict",action:a,property:r.property,used:r.usedValue,valid:"(conflicting)"});
+      else if (v==="unknown") findings.push({kind:"unknown",action:a,property:r.property,used:r.usedValue,valid:"unknown"});
+      else if (String(r.usedValue)!==String(v)){
+        const src=vm.facts.filter(f=>f.entity===a.entity&&f.property===r.property&&f.value===r.usedValue&&f.valid_to)
+          .sort((x,y)=> x.valid_to<y.valid_to?1:-1)[0];
+        findings.push({kind:"stale",action:a,property:r.property,used:r.usedValue,valid:v,
+          invalidatedAt:src?src.valid_to:null, staleFactId:src?src.id:null});
+      } else findings.push({kind:"ok",action:a,property:r.property,used:r.usedValue,valid:v});
+    }
+    const st=vm.query(a.at,a.entity,"status","current");
+    if (["Closed","Suspended","Cancelled"].includes(st))
+      findings.push({kind:"entity",action:a,property:"status",used:"(any)",valid:st});
+  }
+  const order={entity:0,conflict:1,stale:2,unknown:3,ok:9};
+  const primary=findings.filter(f=>f.kind!=="ok").sort((x,y)=>order[x.kind]-order[y.kind])[0]||null;
+  const blast=new Set(findings.filter(f=>f.kind!=="ok").map(f=>f.action.type+"@"+f.action.at)).size;
+  return { findings, primary, blast };
+}
+
+/* ===================== Presets (declarative, loadable into the editor) ===================== */
+const PRESETS = {
+  "Stale address": {
+    events:[
+      {time:"2026-01-05",entity:"customer_123",property:"address",value:"Dallas",kind:"current",source:"crm.import"},
+      {time:"2026-02-10",entity:"customer_123",property:"address",value:"Austin",kind:"current",source:"crm.update"}
+    ],
+    toolCalls:[{tool:"create_shipment",time:"2026-04-02",args:{customer_id:"123",ship_to:"Dallas"}}]
+  },
+  "Closed account": {
+    events:[
+      {time:"2026-01-05",entity:"customer_91",property:"address",value:"Austin",kind:"current",source:"crm.import"},
+      {time:"2026-03-15",entity:"customer_91",property:"status",value:"Closed",kind:"current",source:"billing.event"}
+    ],
+    toolCalls:[{tool:"create_shipment",time:"2026-04-02",args:{customer_id:"91",ship_to:"Austin"}}]
+  },
+  "Scheduled downgrade": {
+    events:[
+      {time:"2026-01-01",entity:"customer_77",property:"plan",value:"Enterprise",kind:"current",source:"crm.import"},
+      {time:"2026-03-01",entity:"customer_77",property:"plan",value:"Free",kind:"scheduled",effective:"2026-05-01",source:"billing.schedule"}
+    ],
+    toolCalls:[{tool:"grant_feature",time:"2026-05-10",args:{customer_id:"77",plan:"Enterprise"}}]
+  },
+  "Conflicting owner": {
+    events:[
+      {time:"2026-02-01",entity:"ticket_88",property:"assignee",value:"Alice",kind:"current",source:"crm.sync"},
+      {time:"2026-02-01",entity:"ticket_88",property:"assignee",value:"Bob",kind:"current",source:"helpdesk.sync"}
+    ],
+    toolCalls:[{tool:"route_escalation",time:"2026-02-05",args:{ticket_id:"88",assignee:"Alice"}}]
+  },
+  "No fault": {
+    events:[
+      {time:"2026-01-05",entity:"customer_55",property:"tier",value:"Gold",kind:"current",source:"crm.import"},
+      {time:"2026-02-20",entity:"customer_55",property:"tier",value:"Platinum",kind:"current",source:"crm.update"}
+    ],
+    toolCalls:[{tool:"apply_discount",time:"2026-03-01",args:{customer_id:"55",tier:"Platinum"}}]
+  }
+};
+
+/* ===================== Editor state + wiring ===================== */
+let editorEvents=[];
+const KINDS=[["current","fact (current)"],["scheduled","scheduled change"],["departed","departed / unknown"]];
+
+const fmtDate = iso => {
+  if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso||"—";
+  const [y,m,d]=iso.split("-");
+  const mo=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][+m-1];
+  return `${mo} ${+d}, ${y}`;
+};
+
+function renderPresets(){
+  const el=document.getElementById("presets"); el.innerHTML="";
+  Object.keys(PRESETS).forEach(name=>{
+    const b=document.createElement("button"); b.className="preset"; b.textContent=name;
+    b.onclick=()=>loadPreset(name); el.appendChild(b);
+  });
+}
+function loadPreset(name){
+  const p=PRESETS[name];
+  editorEvents=p.events.map(e=>Object.assign({},e));
+  document.getElementById("toolcalls").value=JSON.stringify(p.toolCalls,null,2);
+  renderEventRows();
+  runInvestigation();
+}
+function renderEventRows(){
+  const box=document.getElementById("events"); box.innerHTML="";
+  editorEvents.forEach((ev,i)=>{
+    const row=document.createElement("div"); row.className="erow";
+    const kindOpts=KINDS.map(([v,l])=>`<option value="${v}" ${ev.kind===v?"selected":""}>${l}</option>`).join("");
+    row.innerHTML=`
+      <input class="in t" type="date" data-i="${i}" data-f="time" value="${ev.time||""}">
+      <input class="in e" placeholder="entity" data-i="${i}" data-f="entity" value="${ev.entity||""}">
+      <input class="in p" placeholder="property" data-i="${i}" data-f="property" value="${ev.property||""}">
+      <input class="in v" placeholder="value" data-i="${i}" data-f="value" value="${ev.value||""}">
+      <select class="in k" data-i="${i}" data-f="kind">${kindOpts}</select>
+      ${ev.kind==="scheduled"?`<input class="in eff" type="date" title="effective date" data-i="${i}" data-f="effective" value="${ev.effective||""}">`:``}
+      <input class="in s" placeholder="source (optional)" data-i="${i}" data-f="source" value="${ev.source||""}">
+      <button class="rm" title="remove" data-rm="${i}">×</button>`;
+    box.appendChild(row);
+  });
+  box.querySelectorAll("input,select").forEach(el=>{
+    const i=+el.dataset.i, f=el.dataset.f;
+    el.addEventListener(el.tagName==="SELECT"?"change":"input",()=>{
+      editorEvents[i][f]=el.value;
+      if (f==="kind") renderEventRows();
+    });
+  });
+  box.querySelectorAll(".rm").forEach(b=>b.addEventListener("click",()=>{
+    editorEvents.splice(+b.dataset.rm,1); renderEventRows();
+  }));
+}
+document.getElementById("addEvent").onclick=()=>{
+  editorEvents.push({time:"",entity:"",property:"",value:"",kind:"current",source:""});
+  renderEventRows();
+};
+
+function buildVM(events){
+  const vm=new TrueAsOfLedger();
+  const sorted=events.slice().filter(e=>e.time&&e.entity&&e.property)
+    .sort((a,b)=> a.time<b.time?-1:a.time>b.time?1:0);
+  for (const e of sorted){
+    const kind = e.kind==="scheduled" ? "future:"+(e.effective||e.time)
+               : e.kind==="departed" ? "implicit_negation" : "explicit";
+    vm.write(e.time, e.entity, e.property, e.value, kind, e.source||"manual");
+  }
+  return vm;
+}
+
+// Set to true only when a backend is hosted and reachable. Off = pure local demo
+// (safe to share publicly: no "API unavailable" errors for visitors).
+const ENABLE_API_MODE = false;
+let MODE="local";
+const API={base:"http://localhost:8000", key:null};
+
+function parseToolCalls(){
+  const err=document.getElementById("err"); err.textContent="";
+  let raw;
+  try{
+    const txt=document.getElementById("toolcalls").value.trim();
+    raw=JSON.parse(txt);
+    if (!Array.isArray(raw)) raw=[raw];
+  }catch(e){ err.textContent="Tool calls aren't valid JSON — fix the syntax and re-run."; return null; }
+  if (!raw.length){ err.textContent="Add at least one tool call to investigate."; return null; }
+  for (const tc of raw){ if (!tc.tool || !tc.args || !(tc.time||tc.at)){
+    err.textContent="Each tool call needs tool, args, and time."; return null; } }
+  return raw;
+}
+
+function renderResult(r){
+  LAST=r;
+  renderVerdict(r.primary);
+  renderBeforeAfter(r.primary);
+  renderSpine(r.hist, r.actions, r.findings, r.primary, r.incidentTime);
+  renderReadout(null, r.findings, r.primary, r.blast);
+}
+
+function runLocal(raw){
+  const vm=buildVM(editorEvents);
+  const actions=raw.map(inferAction);
+  const incidentTime=actions.reduce((m,a)=> (a.at>m?a.at:m), "0000-00-00");
+  const {findings,primary,blast}=reason(vm,actions);
+  const hist=changeHistory(vm);
+  renderResult({events:editorEvents.slice(), raw, actions, findings, primary, blast, hist, incidentTime});
+}
+
+function runInvestigation(){
+  const raw=parseToolCalls(); if(!raw) return;
+  if (MODE==="api") return runApi(raw);
+  runLocal(raw);
+}
+document.getElementById("run").onclick=runInvestigation;
+
+/* ---------- Live API mode ---------- */
+async function apiFetch(path, opts={}){
+  const headers=Object.assign({"Content-Type":"application/json"}, opts.headers||{});
+  if (API.key) headers["X-API-Key"]=API.key;
+  const res=await fetch(API.base.replace(/\/$/,"")+path, Object.assign({}, opts, {headers}));
+  if (!res.ok){ const t=await res.text().catch(()=>""); throw new Error(`${res.status} ${t.slice(0,120)}`); }
+  return res.status===204?null:res.json();
+}
+async function ensureConnected(){
+  API.base=(document.getElementById("apiBase").value.trim())||API.base;
+  const typed=document.getElementById("apiKey").value.trim();
+  if (typed){ API.key=typed; return; }
+  if (API.key) return;
+  const ws=await apiFetch("/v1/workspaces",{method:"POST",body:JSON.stringify({name:"demo"})});
+  API.key=ws.api_key;
+  document.getElementById("apiKey").value=API.key;
+}
+async function runApi(raw){
+  const err=document.getElementById("err");
+  try{
+    setConn("connecting…");
+    await ensureConnected();
+    await apiFetch("/v1/reset",{method:"POST"});
+    const facts=editorEvents.filter(e=>e.time&&e.entity&&e.property).map(e=>({
+      time:e.time, entity:e.entity, property:e.property, value:e.value,
+      kind:e.kind||"current", effective:e.effective||null, source:e.source||null}));
+    if (facts.length) await apiFetch("/v1/facts/batch",{method:"POST",body:JSON.stringify(facts)});
+    await apiFetch("/v1/tool-calls",{method:"POST",body:JSON.stringify({tool_calls:raw})});
+    const resp=await apiFetch("/v1/investigate",{method:"POST",body:JSON.stringify({save:true})});
+    renderResult(apiToInternal(resp, raw));
+    setConn("connected","ok");
+    toast(`Investigated via API · incident #${resp.incident_id}`);
+  }catch(e){
+    setConn("API error","bad");
+    err.textContent=`API unreachable (${e.message}) — showing local result instead.`;
+    runLocal(raw);
+  }
+}
+function apiToInternal(resp, raw){
+  const actions=raw.map(inferAction);
+  const hist=resp.timeline.map((t,i)=>({
+    id:i+1, entity:t.entity, property:t.property, value:t.value,
+    effective:t.time, valid_to:t.valid_to, source:t.source,
+    kind: t.status==="scheduled"?"future":"explicit",
+    status: t.status==="conflict"?"conflict":(t.status==="superseded"?"superseded":"active"),
+    _ds: t.status
+  }));
+  const findings=resp.findings.map(f=>{
+    const a=actions.find(x=>x.type===f.action.type && x.at===f.action.at)||actions[0];
+    return {kind:f.kind, action:a, property:f.property, used:f.used, valid:f.valid,
+            invalidatedAt:f.invalidated_at, staleFactId:f.stale_fact_id};
+  });
+  let primary=null;
+  if (resp.verdict.root_cause!=="none"){
+    primary=findings.find(f=>f.kind===resp.verdict.root_cause)||findings[0]||null;
+    if (primary && primary.kind==="stale"){
+      const sf=hist.find(h=>h.property===primary.property && String(h.value)===String(primary.used) && h._ds==="superseded");
+      primary.staleFactId=sf?sf.id:null;
+    }
+  }
+  const incidentTime=actions.reduce((m,a)=> a.at>m?a.at:m, "0000-00-00");
+  return {events:editorEvents.slice(), raw, actions, findings, primary,
+          blast:resp.verdict.blast_radius, hist, incidentTime};
+}
+function setConn(msg, cls){
+  const el=document.getElementById("connState");
+  el.textContent=msg; el.className="connstate"+(cls?(" "+cls):"");
+}
+function setMode(m){
+  MODE=m;
+  document.getElementById("mLocal").classList.toggle("active", m==="local");
+  document.getElementById("mApi").classList.toggle("active", m==="api");
+  document.getElementById("apiFields").classList.toggle("show", m==="api");
+}
+document.getElementById("mLocal").onclick=()=>setMode("local");
+document.getElementById("mApi").onclick=()=>setMode("api");
+// Public demo: hide the Live API controls unless explicitly enabled.
+if (!ENABLE_API_MODE){
+  MODE="local";
+  const mb=document.querySelector(".modebar");
+  if (mb) mb.style.display="none";
+}
+document.getElementById("connect").onclick=async()=>{
+  setMode("api");
+  try{ setConn("connecting…"); await ensureConnected(); setConn("connected","ok"); toast("Connected to API"); }
+  catch(e){ setConn("failed","bad"); document.getElementById("err").textContent="Connect failed: "+e.message; }
+};
+
+/* ===================== Before / after + incident report ===================== */
+let LAST=null;
+function renderBeforeAfter(primary){
+  const el=document.getElementById("beforeafter");
+  let blind, vm;
+  if (!primary){
+    blind=`Used the value as provided — no validation.`;
+    vm=`Confirmed it matched the <b>current</b> valid state. Safe to proceed.`;
+  } else if (primary.kind==="stale"){
+    blind=`Used <b>${primary.used}</b> for ${primary.property} as-is — no question asked.`;
+    vm=`<b>${primary.used}</b> expired on ${primary.invalidatedAt?fmtDate(primary.invalidatedAt):"an earlier date"}. Current ${primary.property} is <b>${primary.valid}</b>.`;
+  } else if (primary.kind==="conflict"){
+    blind=`Committed to <b>${primary.used}</b> for ${primary.property}.`;
+    vm=`${primary.property} had <b>conflicting</b> values from two sources — no single truth to act on.`;
+  } else if (primary.kind==="entity"){
+    blind=`Proceeded with the operation normally.`;
+    vm=`Entity was <b>${primary.valid}</b> at action time — the action should have been blocked.`;
+  } else {
+    blind=`Used <b>${primary.used}</b> for ${primary.property}.`;
+    vm=`No valid value for ${primary.property} existed at action time.`;
+  }
+  el.innerHTML=`<div class="col blind"><p class="h">Normal agent</p><p class="l">${blind}</p></div>
+    <div class="col vm"><p class="h">With TrueAsOfLedger</p><p class="l">${vm}</p></div>`;
+}
+
+function findingLine(f){
+  if (f.kind==="stale") return `Stale ${f.property}: action ${f.action.type} read ${f.used}, invalid since ${f.invalidatedAt?fmtDate(f.invalidatedAt):"earlier"}; valid value ${f.valid}.`;
+  if (f.kind==="conflict") return `Conflicting ${f.property}: two sources disagreed at the same time; ${f.action.type} picked ${f.used} blindly.`;
+  if (f.kind==="entity") return `Action on ${f.valid.toLowerCase()} entity: ${f.action.type} ran while status was ${f.valid}.`;
+  if (f.kind==="unknown") return `Unknown state: no valid ${f.property} existed when ${f.action.type} used ${f.used}.`;
+  return `${f.action.type} read ${f.property}=${f.used}, matched valid state.`;
+}
+function buildReport(){
+  if (!LAST) return "";
+  const {hist, actions, findings, primary, blast, incidentTime}=LAST;
+  const L=[];
+  L.push("AGENT INCIDENT FORENSICS — INCIDENT REPORT");
+  L.push("generated "+new Date().toISOString().slice(0,10));
+  L.push("");
+  L.push("SUMMARY");
+  const rcLabel = !primary ? "none (no incident)"
+    : primary.kind==="stale" ? `stale ${primary.property}`
+    : primary.kind==="conflict" ? `conflicting ${primary.property}`
+    : primary.kind==="entity" ? `${primary.valid.toLowerCase()} account`
+    : `unknown ${primary.property}`;
+  L.push(`  Root cause:    ${rcLabel}`);
+  if (primary){
+    if (primary.action) L.push(`  Agent action:  ${primary.action.type}`);
+    if (primary.used && primary.used!=="(any)") L.push(`  Used value:    ${primary.used}`);
+    if (primary.valid && primary.valid!=="(conflicting)") L.push(`  Valid value:   ${primary.valid}`);
+    if (primary.invalidatedAt) L.push(`  Invalidated:   ${fmtDate(primary.invalidatedAt)}`);
+  }
+  L.push(`  Blast radius:  ${blast} action${blast===1?"":"s"}`);
+  L.push(`  Plain English: ${humanLine(primary)}`);
+  L.push("");
+  if (!primary){
+    L.push("VERDICT: No incident — agent acted on the current valid state.");
+  } else if (primary.kind==="stale"){
+    L.push("VERDICT: Root cause — stale "+primary.property);
+    L.push(`The agent used ${primary.used} for ${primary.property}, but that value became invalid on ${primary.invalidatedAt?fmtDate(primary.invalidatedAt):"an earlier point"}. The valid value was ${primary.valid}.`);
+  } else if (primary.kind==="conflict"){
+    L.push("VERDICT: Root cause — conflicting "+primary.property);
+    L.push(`Two sources reported conflicting ${primary.property} at the same time; there was no single valid fact to trust.`);
+  } else if (primary.kind==="entity"){
+    L.push("VERDICT: Root cause — action on "+primary.valid.toLowerCase()+" entity");
+    L.push(`The entity status was ${primary.valid} at action time; the operation should have been blocked.`);
+  } else {
+    L.push("VERDICT: Root cause — acted on unknown / missing state");
+  }
+  L.push(""); L.push("TIMELINE:");
+  hist.forEach(f=>{
+    const ds=displayStatus(f,incidentTime);
+    L.push(`  ${fmtDate(f.effective)}  ${f.entity}  ${f.property} = ${f.value}  [${ds}]${f.valid_to?` (valid -> ${fmtDate(f.valid_to)})`:""}`);
+  });
+  L.push(""); L.push("AGENT ACTIONS:");
+  actions.forEach(a=>{
+    L.push(`  ${fmtDate(a.at)}  ${a.type} on ${a.entity||"?"}`);
+    a.reads.forEach(r=>{
+      const fa=findings.find(x=>x.action===a&&x.property===r.property&&x.kind!=="ok");
+      L.push(`     read ${r.property} = ${r.usedValue}${fa?`  [${fa.kind}${fa.valid?`, valid was ${fa.valid}`:""}]`:"  [ok]"}`);
+    });
+  });
+  const faults=findings.filter(f=>f.kind!=="ok");
+  L.push(""); L.push("FINDINGS:");
+  if (!faults.length) L.push("  none");
+  faults.forEach(f=> L.push("  - "+findingLine(f)));
+  L.push(""); L.push(`Blast radius: ${blast} action${blast===1?"":"s"}.`);
+  return L.join("\n");
+}
+function toast(msg, warn){
+  const t=document.getElementById("toast"); t.textContent=msg;
+  t.style.color=warn?"var(--stale)":"var(--valid)";
+  clearTimeout(t._h); t._h=setTimeout(()=>{t.textContent="";},2600);
+}
+async function copyReport(){
+  const txt=buildReport(); if (!txt){ toast("Run an investigation first",true); return; }
+  try{ await navigator.clipboard.writeText(txt); toast("Report copied"); return; }
+  catch(e){}
+  // fallback for restricted clipboard contexts
+  const ta=document.createElement("textarea"); ta.value=txt;
+  ta.style.position="fixed"; ta.style.top="0"; ta.style.opacity="0";
+  document.body.appendChild(ta); ta.focus(); ta.select();
+  let ok=false; try{ ok=document.execCommand("copy"); }catch(_){}
+  ta.remove();
+  toast(ok?"Report copied":"Copy blocked — use Export JSON", !ok);
+}
+function exportJSON(){
+  if (!LAST){ toast("Run an investigation first",true); return; }
+  const payload={
+    generated:new Date().toISOString(),
+    events:LAST.events,
+    toolCalls:LAST.raw,
+    verdict:LAST.primary?{root_cause:LAST.primary.kind, property:LAST.primary.property,
+      used_value:LAST.primary.used, valid_value:LAST.primary.valid,
+      invalidated_at:LAST.primary.invalidatedAt||null}:{root_cause:"none"},
+    findings:LAST.findings.filter(f=>f.kind!=="ok").map(f=>({kind:f.kind,property:f.property,
+      used:f.used,valid:f.valid,invalidated_at:f.invalidatedAt||null})),
+    blast_radius:LAST.blast
+  };
+  try{
+    const blob=new Blob([JSON.stringify(payload,null,2)],{type:"application/json"});
+    const url=URL.createObjectURL(blob); const a=document.createElement("a");
+    a.href=url; a.download="incident-report.json";
+    document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+    toast("JSON exported");
+  }catch(e){ toast("Export blocked in this context",true); }
+}
+document.getElementById("copyReport").onclick=copyReport;
+document.getElementById("exportJson").onclick=exportJSON;
+
+/* ===================== Renderers ===================== */
+function humanLine(primary){
+  if (!primary) return "The agent used correct, current information.";
+  if (primary.kind==="stale"){
+    if ((primary.action.type||"").includes("ship") && primary.property==="address")
+      return "The agent shipped to an old address.";
+    if (primary.property==="plan") return "The agent acted on an expired plan.";
+    if (primary.property==="address") return "The agent used an old address.";
+    return `The agent used an out-of-date ${primary.property}.`;
+  }
+  if (primary.kind==="conflict") return `The agent guessed when the ${primary.property} was disputed.`;
+  if (primary.kind==="entity") return `The agent acted on a ${primary.valid.toLowerCase()} account.`;
+  return `The agent acted without knowing the ${primary.property}.`;
+}
+function renderVerdict(primary){
+  const v=document.getElementById("verdict");
+  const human=`<p class="human">${humanLine(primary)}</p>`;
+  if (!primary){
+    v.className="verdict clean";
+    v.innerHTML=`<span class="tag">No incident</span>${human}
+      <p class="why">The agent acted on the <b class="ok">current valid state</b>. No stale, conflicting, or invalid fact was consumed.</p>`; return;
+  }
+  if (primary.kind==="stale"){
+    const inv=primary.invalidatedAt?fmtDate(primary.invalidatedAt):"an earlier point";
+    v.className="verdict";
+    v.innerHTML=`<span class="tag">Root cause found</span>${human}
+      <p class="why">Technically: the agent used <b>${primary.used}</b> for ${primary.property}, but that value became invalid on ${inv}. The valid value was <b class="ok">${primary.valid}</b>.</p>
+      <p class="rc"><span class="lab">root cause —</span> stale ${primary.property}: agent trusted a superseded fact.</p>`;
+  } else if (primary.kind==="conflict"){
+    v.className="verdict conflictv";
+    v.innerHTML=`<span class="tag">Root cause found</span>${human}
+      <p class="why">Technically: the agent committed to <b>${primary.used}</b> for ${primary.property} while two sources reported conflicting values at the same time. There was no single valid fact to trust.</p>
+      <p class="rc"><span class="lab">root cause —</span> unresolved conflicting facts on ${primary.property}.</p>`;
+  } else if (primary.kind==="entity"){
+    v.className="verdict";
+    v.innerHTML=`<span class="tag">Root cause found</span>${human}
+      <p class="why">Technically: the entity status was <b>${primary.valid}</b> at action time. The operation should have been blocked.</p>
+      <p class="rc"><span class="lab">root cause —</span> action taken on a ${primary.valid.toLowerCase()} entity.</p>`;
+  } else {
+    v.className="verdict conflictv";
+    v.innerHTML=`<span class="tag">Root cause found</span>${human}
+      <p class="why">Technically: the agent used <b>${primary.used}</b> for ${primary.property}, but the ledger held no valid value at action time.</p>
+      <p class="rc"><span class="lab">root cause —</span> acted on unknown / missing state.</p>`;
+  }
+}
+
+function renderSpine(hist, actions, findings, primary, incidentTime){
+  const spine=document.getElementById("spine"); spine.innerHTML="";
+  const old=spine.querySelector(".thread"); if (old) old.remove();
+  const items=hist.map(f=>({t:f.effective,type:"fact",f}))
+    .concat(actions.map(a=>({t:a.at,type:"action",a})));
+  items.sort((x,y)=> x.t<y.t?-1:x.t>y.t?1:(x.type==="fact"?-1:1));
+  const staleId=primary&&primary.kind==="stale"?primary.staleFactId:null;
+  let staleIdx=-1, actionIdx=-1;
+
+  items.forEach((it,idx)=>{
+    const node=document.createElement("div");
+    if (it.type==="fact"){
+      const f=it.f, ds=f._ds||displayStatus(f,incidentTime);
+      let cls="superseded",badge="",struck="";
+      if (f.id===staleId){ cls="stale"; badge=`<span class="badge b-stale">stale @ use</span>`; struck="struck"; staleIdx=idx; }
+      else if (ds==="conflict"){ cls="conflict"; badge=`<span class="badge b-conflict">conflict</span>`; }
+      else if (ds==="scheduled"){ cls="valid"; badge=`<span class="badge b-sched">scheduled · eff ${fmtDate(f.effective)}</span>`; }
+      else if (ds==="superseded"){ cls="superseded"; badge=`<span class="badge b-old">superseded</span>`; struck="struck"; }
+      else if (ds==="unknown"){ cls="superseded"; badge=`<span class="badge b-old">unknown</span>`; }
+      else { cls="valid"; badge=`<span class="badge b-valid">current</span>`; }
+      const tookEffect=(f.kind==="future"&&ds==="current");
+      node.className=`node ${cls}`;
+      node.innerHTML=`<span class="dot"></span>
+        <div class="ts">${fmtDate(it.t)}${tookEffect?" · took effect":""}</div>
+        <div class="card ${struck}">
+          <div class="ent">${f.entity}</div>
+          <div class="kv"><span class="prop">${f.property} =</span><span class="val">${f.value}</span> ${badge}</div>
+          <div class="meta"><span>source · ${f.source||"—"}</span>${f.valid_to?`<span>valid → ${fmtDate(f.valid_to)}</span>`:``}</div>
+        </div>`;
+    } else {
+      const a=it.a; actionIdx=idx;
+      const fs=findings.filter(x=>x.action===a&&x.kind!=="ok");
+      let used="";
+      a.reads.forEach(r=>{
+        const fault=fs.find(x=>x.property===r.property);
+        if (fault&&fault.kind==="stale") used+=`<div class="used">read <b>${r.property}</b> = <span class="bad">${r.usedValue}</span> · valid was <span class="good">${fault.valid}</span></div>`;
+        else if (fault&&fault.kind==="conflict") used+=`<div class="used">read <b>${r.property}</b> = <span class="bad">${r.usedValue}</span> · value was <span class="bad">conflicting</span></div>`;
+        else if (fault&&fault.kind==="unknown") used+=`<div class="used">read <b>${r.property}</b> = <span class="bad">${r.usedValue}</span> · ledger had <span class="bad">no valid value</span></div>`;
+        else used+=`<div class="used">read <b>${r.property}</b> = <span class="good">${r.usedValue}</span> · matched valid state</div>`;
+      });
+      if (!a.reads.length) used=`<div class="used"><span class="bad">no readable fields</span> — extend PROP_MAP to map this tool's args</div>`;
+      const argline=Object.entries(a.raw.args).map(([k,v])=>`${k}=${v}`).join("  ");
+      const isTarget = primary && primary.action===a;
+      node.className="node action"+(fs.length?" fault-action":"")+(isTarget?" thread-target":"");
+      node.innerHTML=`<span class="dot"></span>
+        <div class="ts">${fmtDate(it.t)}</div>
+        <div class="acard">
+          <div class="ent">agent action · ${a.type}</div>
+          <div class="kv">${a.type.replace(/_/g," ")}${a.entity?` on ${a.entity}`:""}</div>
+          <div class="callargs">tool call · ${argline}</div>
+          ${used}
+        </div>`;
+    }
+    spine.appendChild(node);
+  });
+
+  requestAnimationFrame(positionThread);
+}
+
+function positionThread(){
+  const spine=document.getElementById("spine"); if (!spine) return;
+  const old=spine.querySelector(".thread"); if (old) old.remove();
+  const s=spine.querySelector(".node.stale");
+  const a=spine.querySelector(".node.action.thread-target")
+        || spine.querySelector(".node.action.fault-action")
+        || spine.querySelector(".node.action");
+  if (!s || !a) return;   // only a stale fact gets a fault thread
+  const top=Math.min(s.offsetTop,a.offsetTop)+5;
+  const bot=Math.max(s.offsetTop,a.offsetTop)+5;
+  const th=document.createElement("div"); th.className="thread";
+  th.style.top=top+"px"; th.style.height=(bot-top)+"px";
+  spine.appendChild(th);
+}
+
+function renderReadout(vm, findings, primary, blast){
+  const faults=findings.filter(f=>f.kind!=="ok");
+  const lastValid = primary&&primary.kind==="stale" ? `${primary.property} = ${primary.valid}` : "—";
+  const rc = !primary ? "none"
+    : primary.kind==="stale" ? `stale ${primary.property}`
+    : primary.kind==="conflict" ? `conflicting ${primary.property}`
+    : primary.kind==="entity" ? `${primary.valid.toLowerCase()} entity` : "missing state";
+  const rcClass = !primary ? "valid" : primary.kind==="conflict" ? "conflict" : "stale";
+  document.getElementById("stats").innerHTML=`
+    <div class="stat"><span class="l">Root cause</span><span class="v ${rcClass}">${rc}</span></div>
+    <div class="stat"><span class="l">Faults detected</span><span class="v ${faults.length?'stale':'valid'}">${faults.length}</span></div>
+    <div class="stat"><span class="l">Blast radius</span><span class="v">${blast} action${blast===1?"":"s"}</span></div>
+    <div class="stat"><span class="l">Last valid state</span><span class="v">${lastValid}</span></div>`;
+
+  const wrap=document.getElementById("findings"); wrap.innerHTML="";
+  findings.forEach(f=>{
+    const d=document.createElement("div");
+    if (f.kind==="stale"){ d.className="find stale";
+      d.innerHTML=`<h4>Stale fact consumed</h4><p>Action <b>${f.action.type}</b> read <b>${f.property} = ${f.used}</b>, invalid since <b>${f.invalidatedAt?fmtDate(f.invalidatedAt):"earlier"}</b>. Valid value: <b>${f.valid}</b>.</p>`;
+    } else if (f.kind==="conflict"){ d.className="find conflict";
+      d.innerHTML=`<h4>Conflicting facts</h4><p>Two sources reported different values for <b>${f.property}</b> at the same time; the ledger never resolved a single truth. <b>${f.action.type}</b> picked one blindly.</p>`;
+    } else if (f.kind==="entity"){ d.className="find entity";
+      d.innerHTML=`<h4>Action on ${f.valid.toLowerCase()} entity</h4><p>At action time the entity status was <b>${f.valid}</b>. <b>${f.action.type}</b> should have been blocked.</p>`;
+    } else if (f.kind==="unknown"){ d.className="find conflict";
+      d.innerHTML=`<h4>Acted on unknown state</h4><p>No valid value for <b>${f.property}</b> existed at action time, yet <b>${f.action.type}</b> used <b>${f.used}</b>.</p>`;
+    } else { d.className="find ok";
+      d.innerHTML=`<h4>Verified correct</h4><p><b>${f.action.type}</b> read <b>${f.property} = ${f.used}</b>, which matched the current valid state.</p>`;
+    }
+    wrap.appendChild(d);
+  });
+}
+
+let _rz; window.addEventListener("resize",()=>{ clearTimeout(_rz); _rz=setTimeout(positionThread,120); });
+
+/* ===================== boot ===================== */
+renderPresets();
+loadPreset("Stale address");
+</script>
+</body>
+</html>
